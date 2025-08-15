@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<title>Поймай подарки — День рождения</title>
+<meta name="theme-color" content="#ff5fa0"/>
+<meta property="og:title" content="Поймай подарки — День рождения"/>
+<meta property="og:description" content="Лови подарки, открывай пожелания и фейерверк на финале!"/>
+<meta property="og:image" content="https://cdn.abacus.ai/images/946766ad-f06b-4eaf-afb1-abc837818b24.png"/>
+
+<style>
+  :root{
+    --pink:#ff5fa0; --bg1:#fff6fb; --bg2:#ffe0ee; --border:#ffd0e5;
+    --gameW: min(92vw, 480px);
+    --gameH: min(78vh, 760px);
+  }
+  * { box-sizing: border-box; }
+  html,body { height:100%; }
+  body {
+    margin:0; background:linear-gradient(var(--bg1),var(--bg2));
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial;
+    display:flex; align-items:center; justify-content:center;
+    overscroll-behavior:none; touch-action: none; user-select:none;
+  }
+
+  /* Карточка-рамка игры */
+  .frame {
+    width: var(--gameW); height: var(--gameH);
+    background:#fff; border:2px solid var(--border); border-radius:14px;
+    box-shadow:0 10px 26px rgba(0,0,0,0.08); position:relative; overflow:hidden;
+  }
+
+  /* HUD */
+  .hud {
+    position:absolute; left:0; right:0; top:0; display:flex; justify-content:space-between;
+    padding:8px 10px; font-weight:600; color:#444; z-index:20; pointer-events:none;
+  }
+  .hud .pill { background:#fff; border:1px solid var(--border); padding:6px 10px; border-radius:999px; box-shadow:0 2px 6px rgba(0,0,0,0.06); }
+  .buttons { position:absolute; right:8px; bottom:8px; display:flex; gap:8px; z-index:25; }
+  button { background:var(--pink); color:#fff; border:0; border-radius:10px; padding:10px 14px; font-weight:600; cursor:pointer; }
+  button.secondary { background:#fff; color:#ff5fa0; border:2px solid #ff5fa0; }
+
+  /* Игровое поле */
+  #game { position:absolute; inset:0; overflow:hidden; }
+
+  /* Героиня */
+  .hero {
+    position:absolute; bottom:10px; left:50%; transform:translateX(-50%);
+    width: 140px; height: 180px; /* подгоняется автоматически под экран */
+    background-position:center bottom; background-repeat:no-repeat; background-size:contain;
+    filter: drop-shadow(0 12px 14px rgba(0,0,0,0.18));
+    touch-action: none;
+  }
+
+  /* Подарок */
+  .gift {
+    position:absolute; top:-72px; width:54px; height:54px; border-radius:10px;
+    background: #ffb300; display:flex; align-items:center; justify-content:center;
+    font-size:28px; box-shadow:0 6px 10px rgba(0,0,0,0.18); will-change: transform, top;
+  }
+
+  /* Сообщения-модалки */
+  .overlay {
+    position:absolute; inset:0; background:rgba(255,255,255,0.94);
+    display:none; align-items:center; justify-content:center; text-align:center; z-index:30; padding:18px;
+  }
+  .overlay .box{
+    width:min(92%, 520px); background:#fff; border:1px solid var(--border); border-radius:14px; padding:18px;
+    box-shadow:0 8px 20px rgba(0,0,0,0.08);
+  }
+  .overlay h2 { margin:6px 0 8px; }
+  .overlay p { margin:8px 0 0; color:#555; }
+
+  /* Шарики и конфетти */
+  .balloon {
+    position:absolute; bottom:-80px; width:38px; height:48px;
+    border-radius:50% 50% 45% 45% / 55% 55% 45% 45%;
+    box-shadow: inset -6px -8px 0 rgba(0,0,0,0.06);
+    animation: floatUp 6.5s linear forwards;
+  }
+  .balloon::after{
+    content:""; position:absolute; left:50%; transform:translateX(-50%); bottom:-18px;
+    width:2px; height:22px; background:rgba(0,0,0,0.25);
+  }
+  @keyframes floatUp { from{ transform:translateY(0) } to{ transform:translateY(-110vh) } }
+
+  /* Фейерверк (Canvas покрывает поле) */
+  canvas#fx { position:absolute; inset:0; pointer-events:none; z-index:28; }
+
+  /* Подсказка управления */
+  .tip {
+    position:absolute; left:50%; bottom:58px; transform:translateX(-50%);
+    background:rgba(255,255,255,0.86); border:1px solid var(--border); border-radius:10px;
+    padding:6px 10px; font-size:13px; color:#444; z-index:12;
+    animation: tipfade 3s 1 both;
+  }
+  @keyframes tipfade { 0%{opacity:1} 100%{opacity:0} }
+</style>
+</head>
+<body>
+  <div class="frame">
+    <div class="hud">
+      <div class="pill">Подарков: <span id="score">0</span></div>
+      <div class="pill">Анти‑промахи: <span id="miss">3</span></div>
+    </div>
+
+    <div id="game">
+      <div class="tip">Ведите пальцем по низу экрана, чтобы ловить подарки 🎁</div>
+      <div id="hero" class="hero"></div>
+      <canvas id="fx"></canvas>
+    </div>
+
+    <div class="buttons">
+      <button id="finish" class="secondary">Завершить</button>
+      <button id="restart">Рестарт</button>
+    </div>
+
+    <div id="overlay" class="overlay"><div class="box">
+      <h2 id="ov-title">Поздравление</h2>
+      <p id="ov-text"></p>
+      <div style="margin-top:12px">
+        <button id="closeOv">Играть дальше</button>
+      </div>
+    </div></div>
+  </div>
+
+<script>
+/* ===== Настройки ===== */
+const HERO_IMG_1 = "https://cdn.abacus.ai/images/946766ad-f06b-4eaf-afb1-abc837818b24.png";
+const HERO_IMG_2 = "https://cdn.abacus.ai/images/26034de4-3dc1-4fa2-af20-147e658b3108.png";
+const HERO_IMG = HERO_IMG_2; // можно переключить на HERO_IMG_1
+
+const game = document.getElementById('game');
+const hero = document.getElementById('hero');
+const scoreEl = document.getElementById('score');
+const missEl = document.getElementById('miss');
+const overlay = document.getElementById('overlay');
+const ovTitle = document.getElementById('ov-title');
+const ovText = document.getElementById('ov-text');
+const closeOv = document.getElementById('closeOv');
+const restartBtn = document.getElementById('restart');
+const finishBtn = document.getElementById('finish');
+const fxCanvas = document.getElementById('fx');
+const ctx = fxCanvas.getContext('2d', { alpha: true });
+
+let W=0,H=0, running=false, raf, spawnTimer=0, gifts=[], score=0, misses=3;
+let speedBase = 140; // px/сек — стартовая скорость падения
+let last = 0;
+
+function resize(){
+  const r = game.getBoundingClientRect();
+  W = r.width; H = r.height;
+  fxCanvas.width = W; fxCanvas.height = H;
+  // Автоматический размер героини
+  const w = Math.min(160, Math.max(120, W*0.32));
+  hero.style.width = w + 'px';
+  hero.style.height = Math.round(w*1.2) + 'px';
+}
+window.addEventListener('resize', resize);
+
+/* Устанавливаем изображение героини */
+hero.style.backgroundImage = `url("${HERO_IMG}")`;
+
+/* Управление — водим пальцем/мышью по низу экрана */
+let dragging=false;
+function setHeroX(clientX){
+  const bounds = game.getBoundingClientRect();
+  const x = Math.min(Math.max(clientX - bounds.left, 0), W);
+  hero.style.left = x + 'px';
+}
+game.addEventListener('pointerdown', (e)=>{ dragging=true; setHeroX(e.clientX); });
+game.addEventListener('pointermove', (e)=>{ if(dragging) setHeroX(e.clientX); });
+game.addEventListener('pointerup', ()=> dragging=false);
+game.addEventListener('pointercancel', ()=> dragging=false);
+
+/* Подарки */
+function spawnGift(){
+  const el = document.createElement('div');
+  el.className='gift';
+  el.style.left = Math.round(Math.random()*(W-60)) + 'px';
+  el.dataset.y = -70;
+  const colors = ['#ffb300','#7ad66f','#6ab7ff','#b98cff','#ff7f50','#ff5fa0'];
+  el.style.background = colors[Math.floor(Math.random()*colors.length)];
+  el.textContent = '🎁';
+  game.appendChild(el);
+  gifts.push(el);
+}
+
+/* Шарики для праздника */
+function spawnBalloons(n=10){
+  for(let i=0;i<n;i++){
+    const b = document.createElement('div');
+    b.className='balloon';
+    b.style.left = Math.round(Math.random()*(W-40))+'px';
+    b.style.background = ['#ff5fa0','#ffb300','#6ab7ff','#7ad66f','#b98cff','#ff7f50'][i%6];
+    game.appendChild(b);
+    b.addEventListener('animationend',()=>b.remove());
+  }
+}
+
+/* Финальные эмодзи-дожди */
+function emojiRain(str, count=20, life=1600){
+  for(let i=0;i<count;i++){
+    const e = document.createElement('div');
+    e.style.position='absolute'; e.style.left=Math.round(Math.random()*(W-20))+'px';
+    e.style.top = '-40px'; e.style.fontSize = (24+Math.random()*14)+'px';
+    e.textContent = str;
+    game.appendChild(e);
+    const dy = H + 80;
+    e.animate([{transform:'translateY(0)',opacity:1},{transform:`translateY(${dy}px)`,opacity:0.8}],{duration:life+Math.random()*800, easing:'linear'}).onfinish=()=>e.remove();
+  }
+}
+
+/* Фейерверк — простая частичная система */
+const sparks=[];
+function firework(x,y,colors=['#ff5fa0','#ffd166','#8ecae6','#b98cff']){
+  const N = 40 + Math.floor(Math.random()*20);
+  for(let i=0;i<N;i++){
+    const a = (Math.PI*2*i)/N;
+    sparks.push({
+      x, y, vx: Math.cos(a)*(80+Math.random()*140), vy: Math.sin(a)*(80+Math.random()*140),
+      life: 900+Math.random()*500, t:0, color: colors[i%colors.length]
+    });
+  }
+}
+function fxStep(dt){
+  ctx.clearRect(0,0,W,H);
+  for(let i=sparks.length-1;i>=0;i--){
+    const s=sparks[i]; s.t+=dt;
+    const k = s.t/ s.life;
+    if(k>=1){ sparks.splice(i,1); continue; }
+    const t = s.t/1000;
+    const x = s.x + s.vx*t;
+    const y = s.y + s.vy*t + 120*t*t; // гравитация
+    ctx.globalAlpha = 1-k;
+    ctx.fillStyle = s.color;
+    ctx.beginPath(); ctx.arc(x,y,2.2,0,Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+/* Коллизии */
+function rect(el){
+  const r = el.getBoundingClientRect();
+  const g = game.getBoundingClientRect();
+  return {x:r.left-g.left, y:r.top-g.top, w:r.width, h:r.height};
+}
+function intersects(a,b){
+  return !(a.x+a.w<b.x || a.x>b.x+b.w || a.y+a.h<b.y || a.y>b.y+b.h);
+}
+
+/* Сообщения по порогам */
+function showMsg(title,text,withBalloons=true){
+  ovTitle.textContent = title;
+  ovText.textContent = text;
+  overlay.style.display='flex';
+  if(withBalloons) spawnBalloons(16);
+}
+closeOv.onclick=()=> overlay.style.display='none';
+
+/* Основной цикл */
+function loop(ts){
+  if(!running){ last=ts; raf=requestAnimationFrame(loop); return; }
+  const dt = Math.min(32, ts-last); last=ts;
+  spawnTimer += dt;
+  if(spawnTimer > 520){ // частота спавна
+    spawnGift();
+    spawnTimer = 0;
+  }
+
+  // ускорение по мере прогресса
+  const speed = speedBase + score*4;
+
+  // движение подарков
+  const hR = rect(hero);
+  for(let i=gifts.length-1;i>=0;i--){
+    const el = gifts[i];
+    let y = parseFloat(el.dataset.y);
+    y += (speed * dt)/1000;
+    el.dataset.y = y;
+    el.style.transform = `translateY(${y}px)`;
+    const gR = rect(el);
+
+    if(intersects(hR,gR)){
+      // пойман
+      el.remove(); gifts.splice(i,1);
+      score++; scoreEl.textContent=score;
+      // маленькая анимация
+      emojiPop(el);
+      checkMilestones();
+      continue;
+    }
+    if(gR.y > H){
+      // промах
+      el.remove(); gifts.splice(i,1);
+      misses--; if(misses<0) misses=0;
+      missEl.textContent = misses;
+      if(misses===0){
+        // пауза и мягкий ресток промахов
+        misses = 3; missEl.textContent = misses;
+        showMsg('Небольшой тайм-аут 🙂','Соберитесь с мыслями — промахи обнулены. Поехали дальше!');
+      }
+    }
+  }
+
+  fxStep(dt);
+  raf=requestAnimationFrame(loop);
+}
+
+/* Микро-вспышка при подборе */
+function emojiPop(el){
+  const e = document.createElement('div');
+  e.style.position='absolute'; e.style.left=el.style.left; e.style.top=el.style.top;
+  e.style.transform=el.style.transform; e.textContent='✨';
+  game.appendChild(e);
+  e.animate([{transform:el.style.transform+' scale(1)', opacity:1},{transform:el.style.transform+' translateY(-30px) scale(1.6)', opacity:0}],{duration:380, easing:'ease-out'}).onfinish=()=>e.remove();
+}
+
+/* Пороги */
+let shown10=false, shown20=false, shown30=false, shown35=false, shown37=false, hinted09=false;
+
+function checkMilestones(){
+  if(!shown10 && score>=10){
+    shown10=true;
+    showMsg('Первое пожелание 🎉','Пусть счастье липнет, как конфетти, мечты исполняются легко, а поводов улыбаться становится всё больше!');
+  }
+  if(!shown20 && score>=20){
+    shown20=true;
+    showMsg('Ещё щедрее пожелание ✨','Желаем громких побед, потрясающих поездок и чудес, которые приходят вовремя!');
+  }
+  if(!shown30 && score>=30){
+    shown30=true;
+    showMsg('Вау‑уровень! 💖','Пусть каждый день будет тёплым, вкусным и щедрым на приятные совпадения. Вы блистательны!');
+  }
+  if(!shown35 && score>=35){
+    shown35=true;
+    spawnBalloons(20);
+    showMsg('О! Особая веха 🐉','Поздравляем! Именно в таком возрасте у вас появился малыш и статус “Мать Дракона” 😄');
+  }
+  if(!shown37 && score>=37){
+    shown37=true; running=false;
+    finale();
+  }
+}
+
+/* Подсказка для низких результатов 0–9 по кнопке «Завершить» */
+finishBtn.onclick=()=>{
+  if(score<=9){
+    showMsg('Маленький лайфхак ☺️','Ну и нечего отвлекаться на всякие игрушки — нужно наслаждаться жизнью!'); 
+  } else if(score<37){
+    showMsg('Промежуточный результат', `Поймано подарков: ${score}. Можно ловить дальше или сделать паузу.`);
+  } else {
+    showMsg('Финал пройден 🎇', 'Можно перезапустить игру и повторить фейерверк!');
+  }
+};
+
+/* Финал на 37 */
+function finale(){
+  showMsg('Финальное поздравление 🎆','Браво! 37‑й подарок пойман. Пусть в вашей жизни всегда будет место радости, любви и чудес!');
+  // фейерверк
+  for(let i=0;i<6;i++){
+    setTimeout(()=> firework(Math.random()*W, Math.random()*H*0.6 + 60), i*500);
+  }
+  // шампанское и цветы
+  setTimeout(()=> emojiRain('🍾', 22, 2200), 400);
+  setTimeout(()=> emojiRain('🌸', 28, 2400), 800);
+  setTimeout(()=> emojiRain('🌹', 18, 2400), 1200);
+
+  // Через 2 минуты — тизер продолжения (можно сократить для теста)
+  setTimeout(()=>{
+    showMsg('Продолжение скоро…','Продолжение игры выйдет через год — 14.08.2026 — с новыми подарками и сюрпризами 💫', false);
+  }, 120000); // 120000 мс = 2 минуты
+}
+
+/* Старт/рестарт */
+function reset(){
+  running=false;
+  gifts.forEach(g=>g.remove()); gifts=[];
+  score=0; misses=3;
+  scoreEl.textContent=score; missEl.textContent=misses;
+  shown10=shown20=shown30=shown35=shown37=hinted09=false;
+  overlay.style.display='none';
+  spawnTimer=0; last=performance.now();
+  // стартовая позиция героини — центр
+  hero.style.left = '50%'; hero.style.transform='translateX(-50%)';
+  running=true;
+}
+restartBtn.onclick = reset;
+
+resize(); reset();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
